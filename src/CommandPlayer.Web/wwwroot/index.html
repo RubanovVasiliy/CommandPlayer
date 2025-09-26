@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<title>Command Player (Stateless)</title>
+<style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;margin:40px}
+    .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    button{padding:10px 16px;border:1px solid #ccc;border-radius:8px;background:#fff;cursor:pointer}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid #ddd;font-size:12px}
+    .err{color:#b00020}
+    pre{font-family:ui-monospace,Consolas,monospace;border:1px solid #eee;padding:8px;border-radius:8px;max-height:300px;overflow:auto}
+</style>
+<h1>Выполнение команд</h1>
+<div class="row" style="margin:20px 0;">
+    <button id="primaryBtn">Start</button>
+    <button id="cancelBtn" disabled>Отмена</button>
+    <span id="state" class="pill">state: —</span>
+    <span id="pos" class="pill">pos: —</span>
+    <span id="total" class="pill">total: —</span>
+    <span id="last" class="pill">last: —</span>
+</div>
+<div id="error" class="err"></div>
+<pre id="log"></pre>
+<script>
+    (function(){
+        var stateEl=document.getElementById('state');
+        var posEl=document.getElementById('pos');
+        var totalEl=document.getElementById('total');
+        var lastEl=document.getElementById('last');
+        var errEl=document.getElementById('error');
+        var logEl=document.getElementById('log');
+        var primary=document.getElementById('primaryBtn');
+        var cancel=document.getElementById('cancelBtn');
+
+        function nvl(v,a){return (v===null||v===undefined)?a:v;}
+        function api(path,method){return fetch(path,{method:method}).then(function(r){if(!r.ok){return r.text().then(function(t){throw new Error(t);});} return r.json();});}
+        function getState(){return fetch('/state').then(function(r){return r.json();});}
+
+        function render(s){
+            stateEl.textContent='state: '+s.state;
+            posEl.textContent  ='pos: '+s.position;
+            totalEl.textContent='total: '+s.total;
+            lastEl.textContent ='last: '+(s.lastCommand==null?'-':s.lastCommand);
+            errEl.textContent  = s.lastError==null?'':s.lastError;
+            logEl.textContent  = (s.log==null?[]:s.log).join('\n');
+
+            if(s.state==='Idle'){primary.textContent='Start'; primary.disabled=false; cancel.disabled=true;}
+            else if(s.state==='Running'){primary.textContent='Pause'; primary.disabled=false; cancel.disabled=false;}
+            else if(s.state==='Paused'){primary.textContent='Resume'; primary.disabled=false; cancel.disabled=false;}
+        }
+
+        primary.addEventListener('click',function(){
+            getState().then(function(s){
+                var p=Promise.resolve();
+                if(s.state==='Idle') p=api('/start','POST');
+                else if(s.state==='Running') p=api('/pause','POST');
+                else if(s.state==='Paused') p=api('/resume','POST');
+                return p.then(function(){return getState();}).then(render);
+            });
+        });
+        cancel.addEventListener('click',function(){ api('/cancel','POST').then(function(){return getState();}).then(render); });
+
+        setInterval(function(){ getState().then(render); },500);
+        getState().then(render);
+    })();
+</script>
+</html>
