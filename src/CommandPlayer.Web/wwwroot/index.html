@@ -10,58 +10,132 @@
     .err{color:#b00020}
     pre{font-family:ui-monospace,Consolas,monospace;border:1px solid #eee;padding:8px;border-radius:8px;max-height:300px;overflow:auto}
 </style>
+<body>
 <h1>Выполнение команд</h1>
-<div class="row" style="margin:20px 0;">
+
+<div class="row" style="margin:10px 0;">
+    <div style="border:1px solid #eee;padding:10px;border-radius:8px;">
+        <b>Toggles</b>:
+        <label style="margin-right:12px;">
+            <input type="checkbox" id="tgEmergency"> emergency
+        </label>
+        <label style="margin-right:12px;">
+            <input type="checkbox" id="tgSafety"> safety door open
+        </label>
+        <label>
+            <input type="checkbox" id="tgCassette"> cassette inserted
+        </label>
+    </div>
+</div>
+
+<div class="row" style="margin:10px 0;">
     <button id="primaryBtn">Start</button>
     <button id="cancelBtn" disabled>Отмена</button>
     <span id="state" class="pill">state: —</span>
     <span id="pos" class="pill">pos: —</span>
     <span id="total" class="pill">total: —</span>
     <span id="last" class="pill">last: —</span>
+    <span id="cassettePill" class="pill">cassette: —</span>
 </div>
-<div id="error" class="err"></div>
+
+<div id="banner" class="err"></div>
 <pre id="log"></pre>
+
 <script>
     (function(){
-        var stateEl=document.getElementById('state');
-        var posEl=document.getElementById('pos');
-        var totalEl=document.getElementById('total');
-        var lastEl=document.getElementById('last');
-        var errEl=document.getElementById('error');
-        var logEl=document.getElementById('log');
-        var primary=document.getElementById('primaryBtn');
-        var cancel=document.getElementById('cancelBtn');
+        function q(id){ return document.getElementById(id); }
+        var stateEl=q('state'), posEl=q('pos'), totalEl=q('total'), lastEl=q('last');
+        var primary=q('primaryBtn'), cancel=q('cancelBtn'), logEl=q('log'), banner=q('banner'), cassettePill=q('cassettePill');
+        var tgEmergency=q('tgEmergency'), tgSafety=q('tgSafety'), tgCassette=q('tgCassette');
+        var clearTimer=null;
 
-        function nvl(v,a){return (v===null||v===undefined)?a:v;}
-        function api(path,method){return fetch(path,{method:method}).then(function(r){if(!r.ok){return r.text().then(function(t){throw new Error(t);});} return r.json();});}
-        function getState(){return fetch('/state').then(function(r){return r.json();});}
+        function api(path,method,body){
+            var opt={method:method, headers:{'Content-Type':'application/json'}};
+            if(body) opt.body=JSON.stringify(body);
+            return fetch(path,opt).then(function(r){
+                if(!r.ok) return r.json().then(function(j){ throw new Error(j && j.error ? j.error : 'error'); });
+                return r.json();
+            });
+        }
+        function getState(){ return fetch('/state').then(function(r){ return r.json(); }); }
+
+        function showBanner(msg, color){
+            banner.textContent = msg;
+            banner.style.color = color || '#b00020';
+            if(clearTimer) { clearTimeout(clearTimer); clearTimer=null; }
+            clearTimer = setTimeout(function(){ banner.textContent=''; }, 5000);
+        }
 
         function render(s){
             stateEl.textContent='state: '+s.state;
             posEl.textContent  ='pos: '+s.position;
             totalEl.textContent='total: '+s.total;
             lastEl.textContent ='last: '+(s.lastCommand==null?'-':s.lastCommand);
-            errEl.textContent  = s.lastError==null?'':s.lastError;
-            logEl.textContent  = (s.log==null?[]:s.log).join('\n');
+            cassettePill.textContent='cassette: '+(s.cassetteInserted?'inserted':'absent');
 
-            if(s.state==='Idle'){primary.textContent='Start'; primary.disabled=false; cancel.disabled=true;}
-            else if(s.state==='Running'){primary.textContent='Pause'; primary.disabled=false; cancel.disabled=false;}
-            else if(s.state==='Paused'){primary.textContent='Resume'; primary.disabled=false; cancel.disabled=false;}
+            if(s.state==='Emergency')      { showBanner('emergency stop','#b00020'); }
+            else if(s.state==='Safety')    { showBanner('safety door is open','#b8860b'); }
+            else if(!s.lastError)          { banner.textContent=''; }
+
+            logEl.textContent=(s.log==null?[]:s.log).join('\n');
+
+            tgEmergency.checked=!!s.emergency;
+            tgSafety.checked=!!s.safetyDoorOpen;
+            tgCassette.checked=!!s.cassetteInserted;
+
+            if(s.state==='Emergency'){
+                primary.disabled=true; cancel.disabled=true;
+                tgEmergency.disabled=false; tgSafety.disabled=true; tgCassette.disabled=true;
+                return;
+            }
+            if(s.state==='Safety'){
+                primary.disabled=true; cancel.disabled=true;
+                tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=true;
+                return;
+            }
+            // новое: Resetting — краткий транзит, всё блокируем
+            if(s.state==='Resetting'){
+                primary.disabled=true; cancel.disabled=true;
+                tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=false;
+                return;
+            }
+
+            tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=false;
+
+            if(s.state==='Idle'){ primary.textContent='Start'; primary.disabled=false; cancel.disabled=true; }
+            else if(s.state==='Running'){ primary.textContent='Pause'; primary.disabled=false; cancel.disabled=false; }
+            else if(s.state==='Paused'){ primary.textContent='Resume'; primary.disabled=false; cancel.disabled=false; }
         }
 
-        primary.addEventListener('click',function(){
+        // кнопки
+        primary.addEventListener('click', function(){
             getState().then(function(s){
                 var p=Promise.resolve();
-                if(s.state==='Idle') p=api('/start','POST');
+                if(s.state==='Idle')         p=api('/start','POST');
                 else if(s.state==='Running') p=api('/pause','POST');
-                else if(s.state==='Paused') p=api('/resume','POST');
-                return p.then(function(){return getState();}).then(render);
+                else if(s.state==='Paused')  p=api('/resume','POST');
+
+                return p.then(function(){ return getState(); })
+                    .then(render)
+                    .catch(function(err){
+                        // Важное: 5 сек для кассеты и прочих блокировок
+                        showBanner(err.message, '#b00020');
+                        return getState().then(render);
+                    });
             });
         });
-        cancel.addEventListener('click',function(){ api('/cancel','POST').then(function(){return getState();}).then(render); });
 
-        setInterval(function(){ getState().then(render); },500);
+        cancel.addEventListener('click', function(){ api('/cancel','POST').then(function(){ return getState(); }).then(render); });
+
+        // тоглы
+        tgEmergency.addEventListener('change', function(){ api('/toggle','POST',{ emergency: tgEmergency.checked }).then(function(){ return getState(); }).then(render); });
+        tgSafety.addEventListener('change',    function(){ api('/toggle','POST',{ safetyDoorOpen: tgSafety.checked }).then(function(){ return getState(); }).then(render); });
+        tgCassette.addEventListener('change',  function(){ api('/toggle','POST',{ cassetteInserted: tgCassette.checked }).then(function(){ return getState(); }).then(render); });
+
+        setInterval(function(){ getState().then(render); }, 500);
         getState().then(render);
     })();
 </script>
+</body>
+
 </html>

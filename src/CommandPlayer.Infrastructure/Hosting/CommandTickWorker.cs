@@ -15,7 +15,7 @@ public sealed class CommandTickWorker(CommandPlayerService svc, ILogger<CommandT
             {
                 var delay = await svc.TickAsync(stoppingToken);
                 await Task.Delay(delay, stoppingToken);
-                Console.WriteLine($"{DateTime.UtcNow:O} {delay}");
+               // Console.WriteLine($"{DateTime.UtcNow:O} {delay}");
             }
         }
         catch (OperationCanceledException) { }
