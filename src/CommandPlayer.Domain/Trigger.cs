@@ -6,12 +6,10 @@ public enum Trigger
     Pause,
     Resume,
     Cancel,
-    Error,
+    CommandError,
     Completed,
-    SafetyOn,
-    SafetyOff,
     EmergencyOn,
     EmergencyOff,
-    Reset,
-    ResetDone
+    ResetDone,
+    Informed
 }

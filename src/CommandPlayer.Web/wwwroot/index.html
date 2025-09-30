@@ -16,21 +16,27 @@
 <div class="row" style="margin:10px 0;">
     <div style="border:1px solid #eee;padding:10px;border-radius:8px;">
         <b>Toggles</b>:
-        <label style="margin-right:12px;">
-            <input type="checkbox" id="tgEmergency"> emergency
-        </label>
-        <label style="margin-right:12px;">
-            <input type="checkbox" id="tgSafety"> safety door open
-        </label>
-        <label>
-            <input type="checkbox" id="tgCassette"> cassette inserted
-        </label>
+        <label style="margin-right:12px;"><input type="checkbox" id="tgEmergency"> emergency</label>
+        <label style="margin-right:12px;"><input type="checkbox" id="tgSafety"> safety door open</label>
+        <label style="margin-right:12px;"><input type="checkbox" id="tgCassette"> cassette inserted</label>
+        <label style="margin-right:12px;"><input type="checkbox" id="tgSerial"> serial port error</label>
+    </div>
+</div>
+
+<div class="row" style="margin:10px 0;">
+    <div style="border:1px solid #eee;padding:10px;border-radius:8px;">
+        <b>Sensors</b>:
+        <label style="margin-right:12px;">S1: <input type="number" id="s1" value="5" style="width:60px"></label>
+        <label style="margin-right:12px;">S2: <input type="number" id="s2" value="5" style="width:60px"></label>
+        <label>S3: <input type="number" id="s3" value="5" style="width:60px"></label>
+        <span class="pill" title="thresholds">thr: S1≤4, S2≤3, S3≤2</span>
     </div>
 </div>
 
 <div class="row" style="margin:10px 0;">
     <button id="primaryBtn">Start</button>
     <button id="cancelBtn" disabled>Отмена</button>
+    <button id="informedBtn" style="display:none;">Informed</button>
     <span id="state" class="pill">state: —</span>
     <span id="pos" class="pill">pos: —</span>
     <span id="total" class="pill">total: —</span>
@@ -38,33 +44,25 @@
     <span id="cassettePill" class="pill">cassette: —</span>
 </div>
 
-<div id="banner" class="err"></div>
+<div id="errors" class="err"></div>
+<div id="warnings" style="color:#b8860b;margin-top:6px;"></div>
 <pre id="log"></pre>
 
 <script>
     (function(){
         function q(id){ return document.getElementById(id); }
-        var stateEl=q('state'), posEl=q('pos'), totalEl=q('total'), lastEl=q('last');
-        var primary=q('primaryBtn'), cancel=q('cancelBtn'), logEl=q('log'), banner=q('banner'), cassettePill=q('cassettePill');
-        var tgEmergency=q('tgEmergency'), tgSafety=q('tgSafety'), tgCassette=q('tgCassette');
-        var clearTimer=null;
+        var stateEl=q('state'), posEl=q('pos'), totalEl=q('total'), lastEl=q('last'), cassettePill=q('cassettePill');
+        var primary=q('primaryBtn'), cancel=q('cancelBtn'), informed=q('informedBtn'), logEl=q('log');
+        var errorsDiv=q('errors'), warnsDiv=q('warnings');
+        var tgEmergency=q('tgEmergency'), tgSafety=q('tgSafety'), tgCassette=q('tgCassette'), tgSerial=q('tgSerial');
+        var s1=q('s1'), s2=q('s2'), s3=q('s3');
 
         function api(path,method,body){
             var opt={method:method, headers:{'Content-Type':'application/json'}};
             if(body) opt.body=JSON.stringify(body);
-            return fetch(path,opt).then(function(r){
-                if(!r.ok) return r.json().then(function(j){ throw new Error(j && j.error ? j.error : 'error'); });
-                return r.json();
-            });
+            return fetch(path,opt).then(function(r){ if(!r.ok){ return r.json().then(function(j){ throw new Error(j && j.error ? j.error : 'error'); }); } return r.json(); });
         }
         function getState(){ return fetch('/state').then(function(r){ return r.json(); }); }
-
-        function showBanner(msg, color){
-            banner.textContent = msg;
-            banner.style.color = color || '#b00020';
-            if(clearTimer) { clearTimeout(clearTimer); clearTimer=null; }
-            clearTimer = setTimeout(function(){ banner.textContent=''; }, 5000);
-        }
 
         function render(s){
             stateEl.textContent='state: '+s.state;
@@ -73,64 +71,72 @@
             lastEl.textContent ='last: '+(s.lastCommand==null?'-':s.lastCommand);
             cassettePill.textContent='cassette: '+(s.cassetteInserted?'inserted':'absent');
 
-            if(s.state==='Emergency')      { showBanner('emergency stop','#b00020'); }
-            else if(s.state==='Safety')    { showBanner('safety door is open','#b8860b'); }
-            else if(!s.lastError)          { banner.textContent=''; }
+            errorsDiv.innerHTML = (s.activeErrors||[]).length ? ('<b style="color:#b00020">Errors:</b> '+s.activeErrors.join('; ')) : '';
+            warnsDiv.innerHTML  = (s.warnings||[]).length ? ('<b>Warnings:</b> '+s.warnings.join('; ')) : '';
 
-            logEl.textContent=(s.log==null?[]:s.log).join('\n');
-
-            tgEmergency.checked=!!s.emergency;
+            tgEmergency.checked=!!s.emergencyButton;
             tgSafety.checked=!!s.safetyDoorOpen;
             tgCassette.checked=!!s.cassetteInserted;
+            tgSerial.checked=!!s.serialPortError;
+            s1.value=s.sensor1; s2.value=s.sensor2; s3.value=s.sensor3;
+
+            informed.style.display = (s.state==='Error') ? 'inline-block' : 'none';
 
             if(s.state==='Emergency'){
-                primary.disabled=true; cancel.disabled=true;
-                tgEmergency.disabled=false; tgSafety.disabled=true; tgCassette.disabled=true;
+                primary.disabled=true; cancel.disabled=true; informed.disabled=true;
+                tgEmergency.disabled=false; tgSafety.disabled=true; tgCassette.disabled=true; tgSerial.disabled=false;
+                s1.disabled=true; s2.disabled=true; s3.disabled=true;
                 return;
             }
-            if(s.state==='Safety'){
-                primary.disabled=true; cancel.disabled=true;
-                tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=true;
+            if(s.state==='Error'){
+                primary.disabled=true; cancel.disabled=true; informed.disabled=false;
+                tgEmergency.disabled=false; tgSafety.disabled=true; tgCassette.disabled=true; tgSerial.disabled=false;
+                s1.disabled=true; s2.disabled=true; s3.disabled=true;
                 return;
             }
-            // новое: Resetting — краткий транзит, всё блокируем
-            if(s.state==='Resetting'){
-                primary.disabled=true; cancel.disabled=true;
-                tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=false;
-                return;
-            }
-
-            tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=false;
+            informed.disabled=true;
+            tgEmergency.disabled=false; tgSafety.disabled=false; tgCassette.disabled=false; tgSerial.disabled=false;
+            s1.disabled=false; s2.disabled=false; s3.disabled=false;
 
             if(s.state==='Idle'){ primary.textContent='Start'; primary.disabled=false; cancel.disabled=true; }
             else if(s.state==='Running'){ primary.textContent='Pause'; primary.disabled=false; cancel.disabled=false; }
             else if(s.state==='Paused'){ primary.textContent='Resume'; primary.disabled=false; cancel.disabled=false; }
+
+            logEl.textContent=(s.log||[]).join('\n');
         }
 
-        // кнопки
         primary.addEventListener('click', function(){
             getState().then(function(s){
                 var p=Promise.resolve();
-                if(s.state==='Idle')         p=api('/start','POST');
+                if(s.state==='Idle') p=api('/start','POST');
                 else if(s.state==='Running') p=api('/pause','POST');
                 else if(s.state==='Paused')  p=api('/resume','POST');
 
-                return p.then(function(){ return getState(); })
-                    .then(render)
-                    .catch(function(err){
-                        // Важное: 5 сек для кассеты и прочих блокировок
-                        showBanner(err.message, '#b00020');
-                        return getState().then(render);
-                    });
+                return p.then(function(){ return getState(); }).then(render)
+                    .catch(function(err){ errorsDiv.innerHTML='<b style="color:#b00020">'+err.message+'</b>'; return getState().then(render); });
             });
         });
-
         cancel.addEventListener('click', function(){ api('/cancel','POST').then(function(){ return getState(); }).then(render); });
+        informed.addEventListener('click', function(){ api('/informed','POST').then(function(){ return getState(); }).then(render); });
 
-        // тоглы
-        tgEmergency.addEventListener('change', function(){ api('/toggle','POST',{ emergency: tgEmergency.checked }).then(function(){ return getState(); }).then(render); });
-        tgSafety.addEventListener('change',    function(){ api('/toggle','POST',{ safetyDoorOpen: tgSafety.checked }).then(function(){ return getState(); }).then(render); });
-        tgCassette.addEventListener('change',  function(){ api('/toggle','POST',{ cassetteInserted: tgCassette.checked }).then(function(){ return getState(); }).then(render); });
+        function postState(){
+            api('/toggle','POST',{
+                emergency: tgEmergency.checked,
+                safetyDoorOpen: tgSafety.checked,
+                cassetteInserted: tgCassette.checked,
+                serialPortError: tgSerial.checked,
+                sensor1: parseInt(s1.value||'0',10),
+                sensor2: parseInt(s2.value||'0',10),
+                sensor3: parseInt(s3.value||'0',10)
+            }).then(function(){ return getState(); }).then(render);
+        }
+        tgEmergency.addEventListener('change', postState);
+        tgSafety.addEventListener('change', postState);
+        tgCassette.addEventListener('change', postState);
+        tgSerial.addEventListener('change', postState);
+        s1.addEventListener('change', postState);
+        s2.addEventListener('change', postState);
+        s3.addEventListener('change', postState);
 
         setInterval(function(){ getState().then(render); }, 500);
         getState().then(render);

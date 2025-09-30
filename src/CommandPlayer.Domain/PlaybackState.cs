@@ -4,8 +4,8 @@ public enum PlaybackState
 {
     Idle,
     Running,
-    Paused,
-    Safety,   
+    Paused,   
     Emergency,
+    Error,     
     Resetting
 }

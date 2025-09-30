@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CommandPlayer.Application\CommandPlayer.Application.csproj" />
     <ProjectReference Include="..\..\src\CommandPlayer.Domain\CommandPlayer.Domain.csproj" />
+    <ProjectReference Include="..\..\src\CommandPlayer.Infrastructure\CommandPlayer.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
